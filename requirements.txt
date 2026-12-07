@@ -1,0 +1,4 @@
+# everything (backend + agents + tests)
+-r backend/requirements.txt
+websockets>=12          # optional live notifications (client/api_client.py)
+pytest>=8

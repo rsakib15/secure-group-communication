@@ -1,0 +1,81 @@
+x-python: &python
+  build: { context: ., dockerfile: docker/python.Dockerfile }
+  image: secure-group-python
+  restart: unless-stopped
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo:/data/db]
+    ports: ["127.0.0.1:${MONGO_PORT:-27017}:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  setup:
+    <<: *python
+    restart: "no"
+    command: python scripts/create_admin.py --data /data --if-missing
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-now}
+    volumes: [deploy:/data/deploy, admin:/data/admin]
+
+  relay:
+    <<: *python
+    command: python backend/app/main.py
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: secure_group
+      DEPLOY_DIR: /data/deploy
+      HOST: 0.0.0.0
+      PORT: "8000"
+    volumes: [deploy:/data/deploy:ro]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      setup: { condition: service_completed_successfully }
+
+  agent-alice:
+    <<: *python
+    command: python -m agent --mode admin --data /data --relay http://relay:8000 --port 8100
+    environment:
+      {
+        AGENT_HOST: 0.0.0.0,
+        IDLE_TIMEOUT_SECONDS: "${IDLE_TIMEOUT_SECONDS:-300}",
+      }
+    volumes: [deploy:/data/deploy:ro, admin:/data/admin]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      relay: { condition: service_started }
+
+  agent-members:
+    <<: *python
+    command: python -m agent --mode members --data /data --relay http://relay:8000 --port 8200
+    environment:
+      AGENT_HOST: 0.0.0.0
+      IDLE_TIMEOUT_SECONDS: "${IDLE_TIMEOUT_SECONDS:-300}"
+      MONGO_URI: mongodb://mongo:27017
+      AUTO_RECONNECT: "${AUTO_RECONNECT:-false}"
+    volumes: [deploy:/data/deploy:ro]
+    depends_on:
+      mongo: { condition: service_healthy }
+      setup: { condition: service_completed_successfully }
+      relay: { condition: service_started }
+
+  web:
+    build: ./web
+    image: secure-group-web
+    restart: unless-stopped
+    environment:
+      ALICE_AGENT_URL: http://agent-alice:8100
+      MEMBERS_AGENT_URL: http://agent-members:8200
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [agent-alice, agent-members]
+
+volumes:
+  mongo:
+  deploy:
+  admin:
