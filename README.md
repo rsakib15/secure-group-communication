@@ -1,8 +1,6 @@
 # Secure Group Communication
 
-This is our class project: a private group chat where people use pseudonyms instead of real names, and the server never gets to read the messages. Alice, the admin, decides who joins. Each time someone joins or leaves, the group switches to a brand-new key, so people who left can't read what comes next.
-
-The project follows the design in *main.pdf*. We implemented the direct-policy login; the zero-knowledge proof part is discussed in the report only.
+A private group chat where people go by pseudonyms instead of their real names, and the server that carries the messages can never read them. An admin decides who gets into the group. Whenever someone joins or leaves, the group switches to a fresh key, so anyone who leaves can't read what's said after they're gone.
 
 ## How it works
 
