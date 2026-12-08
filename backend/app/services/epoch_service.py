@@ -10,6 +10,7 @@ signed steps. The relay checks each step and stores it:
 
 Each step is idempotent, so if Alice's app crashes she can simply repeat it.
 """
+
 from app.models.credential import parse_credential
 from app.models.group import parse_activate, parse_freeze, parse_state
 from app.services.errors import RelayError
@@ -19,7 +20,13 @@ from app.utils.validators import ValidationError
 
 
 class EpochService:
-    def __init__(self, groups: GroupService, registrations, credentials, revocation: RevocationService):
+    def __init__(
+        self,
+        groups: GroupService,
+        registrations,
+        credentials,
+        revocation: RevocationService,
+    ):
         self.groups = groups
         self.repo = groups.repo
         self.registrations = registrations
@@ -40,18 +47,34 @@ class EpochService:
         if fr["epoch"] != active.epoch or fr["hash"] != active.hash:
             raise RelayError(409, "freeze-does-not-match-active-epoch")
         self.repo.save_record("freeze", fr["epoch"], body, signature)
-        self.groups.frozen = {"epoch": fr["epoch"], "target": fr["target"], "transition_id": tid}
+        self.groups.frozen = {
+            "epoch": fr["epoch"],
+            "target": fr["target"],
+            "transition_id": tid,
+        }
         self.repo.set_status(frozen=self.groups.frozen)
 
-    def stage(self, transition_id: str, body: bytes, signature: bytes, credentials: list[tuple[bytes, bytes]]):
+    def stage(
+        self,
+        transition_id: str,
+        body: bytes,
+        signature: bytes,
+        credentials: list[tuple[bytes, bytes]],
+    ):
         cfg = self.groups.cfg
-        if not self.groups.frozen or self.groups.frozen["transition_id"] != transition_id:
+        if (
+            not self.groups.frozen
+            or self.groups.frozen["transition_id"] != transition_id
+        ):
             raise RelayError(409, "not-frozen-for-this-transition")
         try:
             st = parse_state(cfg, body, signature)
         except ValidationError as e:
             raise RelayError(400, str(e))
-        if st.epoch != self.groups.frozen["target"] or st.prev_hash != self.groups.active.hash:
+        if (
+            st.epoch != self.groups.frozen["target"]
+            or st.prev_hash != self.groups.active.hash
+        ):
             raise RelayError(409, "state-does-not-extend-the-chain")
         if self.groups.staged is not None:
             if self.groups.staged.hash == st.hash:
@@ -80,8 +103,13 @@ class EpochService:
         except ValidationError as e:
             raise RelayError(400, str(e))
         staged, frozen = self.groups.staged, self.groups.frozen
-        if staged is None or act["epoch"] != staged.epoch or act["hash"] != staged.hash \
-                or not frozen or frozen["transition_id"] != act["transition_id"].hex():
+        if (
+            staged is None
+            or act["epoch"] != staged.epoch
+            or act["hash"] != staged.hash
+            or not frozen
+            or frozen["transition_id"] != act["transition_id"].hex()
+        ):
             raise RelayError(409, "activation-does-not-match-staged-state")
         self.repo.save_record("activate", act["epoch"], body, signature)
         self.repo.set_status(active_epoch=staged.epoch, staged_epoch=None, frozen=None)

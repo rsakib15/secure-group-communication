@@ -19,6 +19,7 @@ change are solved automatically. Each member's keys stay in that member's encryp
 file (a volume the relay cannot read). On a real deployment each person runs their own
 agent on their own device; for a one-laptop demo one agent serves several members.
 """
+
 from __future__ import annotations
 
 import os
@@ -30,7 +31,12 @@ from pydantic import BaseModel
 from app.core.signatures import fingerprint
 from app.utils.fastapi_app import make_fastapi
 from client.api_client import ApiClient, ApiError
-from client.crypto.account_db import AccountRecord, AccountTaken, connect_accounts, display_key
+from client.crypto.account_db import (
+    AccountRecord,
+    AccountTaken,
+    connect_accounts,
+    display_key,
+)
 from client.crypto.key_storage import VaultError
 from client.member_flow import MemberError, MemberFlow, create_profile
 from agent.runner import Runner
@@ -50,7 +56,7 @@ class LogIn(BaseModel):
 
 
 class LogOut(BaseModel):
-    reason: str = "logout"         # "logout" | "idle"
+    reason: str = "logout"  # "logout" | "idle"
 
 
 class Text(BaseModel):
@@ -92,19 +98,27 @@ def env_flag(name: str, default: bool) -> bool:
     return value.strip().lower() not in ("0", "false", "no", "off")
 
 
-def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | None = None,
-                        mongo_uri: str | None = None, accounts=None, auto_reconnect: bool | None = None) -> FastAPI:
-    """auto_reconnect (env AUTO_RECONNECT, default true): False = after a key change the member
-    must click Reconnect; the agent doesn't log in again by itself."""
+def create_member_agent(
+    data_dir: str,
+    relay_url: str,
+    idle_seconds: float | None = None,
+    mongo_uri: str | None = None,
+    accounts=None,
+    auto_reconnect: bool | None = None,
+) -> FastAPI:
     app = make_fastapi("Members' agent")
     if auto_reconnect is None:
         auto_reconnect = env_flag("AUTO_RECONNECT", True)
     deploy = os.path.join(data_dir, "deploy")
     if accounts is None:
-        accounts = connect_accounts(mongo_uri or os.getenv("MONGO_URI", "mongodb://localhost:27017"))
+        accounts = connect_accounts(
+            mongo_uri or os.getenv("MONGO_URI", "mongodb://localhost:27017")
+        )
     runner = Runner()
-    sessions = SessionManager(idle_seconds) if idle_seconds is not None else SessionManager()
-    flows: dict[str, MemberFlow] = {}           # only members who are signed in right now
+    sessions = (
+        SessionManager(idle_seconds) if idle_seconds is not None else SessionManager()
+    )
+    flows: dict[str, MemberFlow] = {}  # only members who are signed in right now
 
     def sign_out(name: str, reason: str):
         flow = flows.get(name)
@@ -116,7 +130,7 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
             finally:
                 runner.remove(name)
                 flows.pop(name, None)
-                flow.store.lock()               # forget decrypted keys
+                flow.store.lock()  # forget decrypted keys
 
     def idle_check():
         for name in sessions.expired():
@@ -136,7 +150,9 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
         token = bearer(authorization)
         name = sessions.user(token)
         if name is None or name not in flows:
-            raise HTTPException(401, "not signed in (or signed out after 5 minutes of inactivity)")
+            raise HTTPException(
+                401, "not signed in (or signed out after 5 minutes of inactivity)"
+            )
         return name, token
 
     def path_of(username: str) -> AccountRecord:
@@ -144,9 +160,13 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
         return AccountRecord(accounts, username)
 
     def display_name_taken(display_name: str) -> bool:
-        return accounts.count_documents({"display_key": display_key(display_name)}, limit=1) > 0
+        return (
+            accounts.count_documents(
+                {"display_key": display_key(display_name)}, limit=1
+            )
+            > 0
+        )
 
-    # ================================================================== account
     @app.post("/auth/signup")
     def signup(req: SignUp):
         username = req.username.strip().lower()
@@ -154,25 +174,45 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
         if not USERNAME.fullmatch(username):
             raise HTTPException(400, "username: 3-24 letters, digits, _ or -")
         if not DISPLAY_NAME.fullmatch(display_name):
-            raise HTTPException(400, "display name: 1-24 letters, digits, spaces, _ or -")
+            raise HTTPException(
+                400, "display name: 1-24 letters, digits, spaces, _ or -"
+            )
         if username_visible_in(username, display_name):
-            raise HTTPException(400, "your display name must not reveal your username: choose a different one")
+            raise HTTPException(
+                400,
+                "your display name must not reveal your username: choose a different one",
+            )
         if path_of(username).exists():
             raise HTTPException(409, "that username is already taken")
         if display_name_taken(display_name):
-            raise HTTPException(409, "that display name is already used by another member")
+            raise HTTPException(
+                409, "that display name is already used by another member"
+            )
         try:
-            create_profile(path_of(username), deploy, relay_url, display_name, req.password)
+            create_profile(
+                path_of(username), deploy, relay_url, display_name, req.password
+            )
         except (MemberError, VaultError, AccountTaken) as e:
             raise HTTPException(409 if "taken" in str(e) else 400, str(e))
-        flow = MemberFlow(path_of(username), req.password, ApiClient(relay_url), auto_reconnect=auto_reconnect)
-        flow._event("account created: new key pair generated on this device, encrypted with your password")
+        flow = MemberFlow(
+            path_of(username),
+            req.password,
+            ApiClient(relay_url),
+            auto_reconnect=auto_reconnect,
+        )
+        flow._event(
+            "account created: new key pair generated on this device, encrypted with your password"
+        )
         try:
             flow.register(req.note.strip())
         except (ApiError, MemberError) as e:
             path_of(username).delete()
             raise HTTPException(400, f"could not send the join request: {e}")
-        return {"token": start(username, flow), "username": username, "display_name": display_name}
+        return {
+            "token": start(username, flow),
+            "username": username,
+            "display_name": display_name,
+        }
 
     @app.post("/auth/login")
     def login(req: LogIn):
@@ -180,12 +220,26 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
         if not USERNAME.fullmatch(username) or not path_of(username).exists():
             raise HTTPException(401, "wrong username or password")
         try:
-            flow = flows.get(username) or MemberFlow(path_of(username), req.password, ApiClient(relay_url), auto_reconnect=auto_reconnect)
-            if username in flows:             # already signed in elsewhere: still check the password
-                MemberFlow(path_of(username), req.password, ApiClient(relay_url), auto_reconnect=auto_reconnect)
+            flow = flows.get(username) or MemberFlow(
+                path_of(username),
+                req.password,
+                ApiClient(relay_url),
+                auto_reconnect=auto_reconnect,
+            )
+            if username in flows:
+                MemberFlow(
+                    path_of(username),
+                    req.password,
+                    ApiClient(relay_url),
+                    auto_reconnect=auto_reconnect,
+                )
         except VaultError:
             raise HTTPException(401, "wrong username or password")
-        return {"token": start(username, flow), "username": username, "display_name": flow.handle}
+        return {
+            "token": start(username, flow),
+            "username": username,
+            "display_name": flow.handle,
+        }
 
     @app.post("/auth/logout")
     def logout(req: LogOut, who=Depends(current)):
@@ -201,10 +255,12 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
 
     @app.get("/auth/session")
     def session(who=Depends(current)):
-        return {"username": who[0], "idle_timeout": sessions.idle_seconds,
-                "seconds_left": sessions.seconds_left(who[1])}
+        return {
+            "username": who[0],
+            "idle_timeout": sessions.idle_seconds,
+            "seconds_left": sessions.seconds_left(who[1]),
+        }
 
-    # ================================================================== member pages
     def locked(name):
         return runner.lock(name)
 
@@ -215,20 +271,37 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
         with locked(name):
             cred = f.credential()
             e = f.session_epoch
-            return {"username": name, "handle": f.handle, "status": f.store["status"], "phase": f.phase,
-                    "epoch": e, "group_epoch": f.store["active_epoch"], "level": cred.level if cred else None,
-                    "fingerprint": f.fingerprint, "account_id": f.account_id.hex(),
-                    "has_key": bool(e and f.has_key(e)), "next_counter": f.store["counters"].get(str(e), 0) if e else None,
-                    "outbox": len(f.store["outbox"]), "last_login": f.last_login, "log": f.events[-300:],
-                    "error": runner.errors.get(name), "seconds_left": sessions.seconds_left(token),
-                    "idle_timeout": sessions.idle_seconds,
-                    "auto_reconnect": f.auto_reconnect, "reconnect_needed": f.reconnect_needed}
+            return {
+                "username": name,
+                "handle": f.handle,
+                "status": f.store["status"],
+                "phase": f.phase,
+                "epoch": e,
+                "group_epoch": f.store["active_epoch"],
+                "level": cred.level if cred else None,
+                "fingerprint": f.fingerprint,
+                "account_id": f.account_id.hex(),
+                "has_key": bool(e and f.has_key(e)),
+                "next_counter": f.store["counters"].get(str(e), 0) if e else None,
+                "outbox": len(f.store["outbox"]),
+                "last_login": f.last_login,
+                "log": f.events[-300:],
+                "error": runner.errors.get(name),
+                "seconds_left": sessions.seconds_left(token),
+                "idle_timeout": sessions.idle_seconds,
+                "auto_reconnect": f.auto_reconnect,
+                "reconnect_needed": f.reconnect_needed,
+            }
 
     @app.get("/me/messages")
     def messages(after: int = 0, who=Depends(current)):
         name = who[0]
         with locked(name):
-            return [{**h, "index": i} for i, h in enumerate(flows[name].store["history"]) if i >= after]
+            return [
+                {**h, "index": i}
+                for i, h in enumerate(flows[name].store["history"])
+                if i >= after
+            ]
 
     @app.post("/me/messages")
     def send(req: Text, who=Depends(current)):
@@ -259,17 +332,32 @@ def create_member_agent(data_dir: str, relay_url: str, idle_seconds: float | Non
             st = f.state(hi["epoch"])
             online = f.online_members()
             rows = []
-            for m in sorted(st.members.values(), key=lambda m: (not m.is_active, m.handle)):
+            for m in sorted(
+                st.members.values(), key=lambda m: (not m.is_active, m.handle)
+            ):
                 o = online.get(m.account_id.hex(), {})
-                rows.append({"handle": m.handle, "account_id": m.account_id.hex(), "level": m.level,
-                             "serial": m.serial, "status": m.status, "fingerprint": fingerprint(m.public_key),
-                             "online": bool(o.get("online")) and m.is_active, "since": o.get("since"),
-                             "me": m.account_id == f.account_id})
-            return {"epoch": st.epoch, "hash": st.hash.hex(), "prev_hash": st.prev_hash.hex(), "members": rows}
+                rows.append(
+                    {
+                        "handle": m.handle,
+                        "account_id": m.account_id.hex(),
+                        "level": m.level,
+                        "serial": m.serial,
+                        "status": m.status,
+                        "fingerprint": fingerprint(m.public_key),
+                        "online": bool(o.get("online")) and m.is_active,
+                        "since": o.get("since"),
+                        "me": m.account_id == f.account_id,
+                    }
+                )
+            return {
+                "epoch": st.epoch,
+                "hash": st.hash.hex(),
+                "prev_hash": st.prev_hash.hex(),
+                "members": rows,
+            }
 
     @app.post("/me/reconnect")
     def reconnect(who=Depends(current)):
-        """'Reconnect' button: a complete fresh login to the relay (new challenge, signature, 5 checks)."""
         name = who[0]
         sessions.touch(who[1])
         with locked(name):
