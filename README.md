@@ -56,21 +56,6 @@ cd web && npm install && npm run dev                                    # http:/
 ```
 `MONGO_URI=mongomock://` runs an in-memory MongoDB, so no installation is needed, but data is lost when the relay stops.
 
-## Demo script for the presentation
-
-| Step | Do | Shows |
-|---|---|---|
-| 1 | Sign up three members with private usernames and display names Bob, Carl, Jane (separate private windows) | Salted password, key generated locally, join request, **pending** status + log |
-| 2 | Alice signs in at `/admin` (try a wrong password first) → **Registrations** → approve (bob level 2) | Credential, new epoch, sealed key delivery; members switch to chat automatically |
-| 3 | Chat; watch the **Online** list | Encrypted + signed messages; "logged in" notices |
-| 4 | carl clicks **Sign out**, then signs in again later | "carl logged out / logged in"; fresh challenge solved on sign-in |
-| 5 | Leave bob's window alone for 5 minutes | Automatic sign-out; "bob was logged out after 5 minutes idle" |
-| 6 | Alice **Moderation** → click jane's message | jane sees **revoked**; she gets no new key |
-| 7 | While carl is signed out, Alice rotates the key; bob writes; carl signs in | carl receives the **missed epoch key** and reads bob's message |
-| 8 | **Access policy** tab: t = 2 for bob (accepted) and carl (rejected) | The 5 checks, "issued level 1 < t = 2" |
-| 9 | **Security tests** tab | Edited level, tampered message, impersonation, replay and old key are refused |
-| 10 | Alice **Members → Reinstate** jane | jane is back, but can't read what was said while she was removed |
-
 ## Project structure
 
 ```
